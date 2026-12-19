@@ -1,38 +1,41 @@
 # Single-container bundle: n8n + Evolution API behind Nginx
 # Tuned for Render Free Tier (512 MB RAM, 750 hrs/mo = 24/7 for 1 service)
 
-# --- Stage 1: Export n8n runtime, node binary, and non-musl libs ---
-FROM docker.n8n.io/n8nio/n8n:latest AS n8n_exporter
-USER root
-RUN set -eux; \
-    mkdir -p /n8n-bundle/lib; \
-    N8N_NODE="$(command -v node)"; \
-    N8N_BIN="$(command -v n8n)"; \
-    N8N_REAL="$(readlink -f "$N8N_BIN")"; \
-    cp -aL "$N8N_NODE" /n8n-bundle/node; \
-    cp -a /usr/local /n8n-bundle/usr_local; \
-    if [ -d /usr/lib/node_modules ]; then \
-      cp -a /usr/lib/node_modules /n8n-bundle/usr_lib_node_modules; \
-    fi; \
-    case "$N8N_REAL" in \
-      /usr/local/*) printf '/opt/n8n-bundle/usr_local/%s\n' "${N8N_REAL#/usr/local/}" > /n8n-bundle/entry.txt ;; \
-      /usr/lib/node_modules/*) printf '/opt/n8n-bundle/usr_lib_node_modules/%s\n' "${N8N_REAL#/usr/lib/node_modules/}" > /n8n-bundle/entry.txt ;; \
-      *) echo "Unexpected n8n path: $N8N_REAL" >&2; exit 1 ;; \
-    esac; \
-    for tok in $(ldd "$N8N_NODE" 2>/dev/null || true); do \
-      case "$tok" in \
-        /lib/ld-musl*) ;; \
-        /usr/lib/*|/lib/*) [ -e "$tok" ] && cp -aL "$tok" /n8n-bundle/lib/ || true ;; \
-      esac; \
-    done
+# --- Stage 1: Reference official n8n image via Docker Hub (uses Render mirror) ---
+FROM n8nio/n8n:latest AS n8n_exporter
 
 # --- Stage 2: Evolution API + n8n + Nginx reverse proxy ---
 FROM evoapicloud/evolution-api:latest
 
 RUN apk add --no-cache nginx curl ca-certificates && \
-    mkdir -p /run/nginx /home/node/.n8n /tmp/nginx
+    mkdir -p /run/nginx /home/node/.n8n /tmp/nginx /opt/n8n-bundle/lib
 
-COPY --from=n8n_exporter /n8n-bundle /opt/n8n-bundle
+RUN --mount=type=bind,from=n8n_exporter,source=/,target=/mnt/n8n \
+    set -eux; \
+    if [ -x /mnt/n8n/usr/local/bin/node ]; then \
+      N8N_NODE=/mnt/n8n/usr/local/bin/node; \
+    elif [ -x /mnt/n8n/usr/bin/node ]; then \
+      N8N_NODE=/mnt/n8n/usr/bin/node; \
+    else \
+      N8N_NODE="$(find /mnt/n8n -name node -type f -perm -111 | head -n 1)"; \
+    fi; \
+    cp -aL "$N8N_NODE" /opt/n8n-bundle/node; \
+    cp -a /mnt/n8n/usr/local /opt/n8n-bundle/usr_local; \
+    if [ -d /mnt/n8n/usr/lib/node_modules ]; then \
+      cp -a /mnt/n8n/usr/lib/node_modules /opt/n8n-bundle/usr_lib_node_modules; \
+    fi; \
+    if [ -f /opt/n8n-bundle/usr_local/lib/node_modules/n8n/bin/n8n ]; then \
+      echo "/opt/n8n-bundle/usr_local/lib/node_modules/n8n/bin/n8n" > /opt/n8n-bundle/entry.txt; \
+    elif [ -f /opt/n8n-bundle/usr_lib_node_modules/n8n/bin/n8n ]; then \
+      echo "/opt/n8n-bundle/usr_lib_node_modules/n8n/bin/n8n" > /opt/n8n-bundle/entry.txt; \
+    else \
+      FOUND_N8N="$(find /opt/n8n-bundle -path '*/n8n/bin/n8n' | head -n 1)"; \
+      [ -n "$FOUND_N8N" ]; \
+      echo "$FOUND_N8N" > /opt/n8n-bundle/entry.txt; \
+    fi; \
+    for so in /mnt/n8n/usr/lib/libstdc++.so* /mnt/n8n/usr/lib/libgcc_s.so* /mnt/n8n/usr/lib/libicu*.so*; do \
+      [ -e "$so" ] && cp -aL "$so" /opt/n8n-bundle/lib/ || true; \
+    done
 
 # Wrapper to launch n8n with its own matched Node binary + libs + capped heap
 RUN printf '%s\n' \
