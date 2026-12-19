@@ -1,0 +1,11 @@
+DB_TYPE=postgresdb
+DB_POSTGRESDB_HOST=aws-0-eu-north-1.pooler.supabase.com
+DB_POSTGRESDB_PORT=6543
+DB_POSTGRESDB_DATABASE=postgres
+DB_POSTGRESDB_SCHEMA=public
+DB_POSTGRESDB_USER=postgres.snyeabwdzaruewidndbe
+DB_POSTGRESDB_SSL_ENABLED=true
+DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED=false
+N8N_HOST=YOUR-CHOREO-APP.choreoapps.dev
+WEBHOOK_URL=https://YOUR-CHOREO-APP.choreoapps.dev/
+N8N_EDITOR_BASE_URL=https://YOUR-CHOREO-APP.choreoapps.dev/
